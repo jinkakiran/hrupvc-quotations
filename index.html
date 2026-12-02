@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Quotation</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
     <style>
         * { box-sizing: border-box; }
         body {
@@ -315,10 +317,14 @@
             <input type="file" id="logoInput" accept="image/*" onchange="loadLogo(event)">
         </label>
         
-        <button class="btn btn-add" onclick="addRow()">+ Add New Item Row</button>
+        <label class="logo-upload-label" style="background:#6f42c1;">
+            📄 Import Quotation PDF
+            <input type="file" id="pdfInput" accept="application/pdf" onchange="importPDF(event)">
+        </label>
+        <button class="btn btn-add" onclick="addRow()" title="Copies the previous row">+ Add Row (copy previous)</button>
         <button class="btn btn-print" onclick="saveAsPDF()">Save as PDF</button>
         
-        <p style="margin-top: 8px; font-weight: normal; color: #555; font-size: 12px;">Landscape printing forced automatically. Click Save as PDF.</p>
+        <p id="status" style="margin-top: 8px; font-weight: normal; color: #555; font-size: 12px;">Import an existing quotation PDF to fill the cells, or type directly. Landscape printing is forced automatically.</p>
     </div>
 
     <div class="container">
@@ -331,7 +337,7 @@
                         <tr>
                             <td class="info-label">Quotation No</td>
                             <td class="colon">:</td>
-                            <td class="info-val-cell"><div contenteditable="plaintext-only" class="cell-text left-align">MR/WTE/302/2026-27</div></td>
+                            <td class="info-val-cell"><div contenteditable="plaintext-only" id="qNo" class="cell-text left-align">MR/WTE/302/2026-27</div></td>
                         </tr>
                         <tr>
                             <td class="info-label">Name</td>
@@ -341,17 +347,17 @@
                         <tr>
                             <td class="info-label">Address</td>
                             <td class="colon">:</td>
-                            <td class="info-val-cell"><div contenteditable="plaintext-only" class="cell-text left-align">Airport</div></td>
+                            <td class="info-val-cell"><div contenteditable="plaintext-only" id="qAddress" class="cell-text left-align">Airport</div></td>
                         </tr>
                         <tr>
                             <td class="info-label">Project</td>
                             <td class="colon">:</td>
-                            <td class="info-val-cell"><div contenteditable="plaintext-only" class="cell-text left-align">Airport</div></td>
+                            <td class="info-val-cell"><div contenteditable="plaintext-only" id="qProject" class="cell-text left-align">Airport</div></td>
                         </tr>
                         <tr>
                             <td class="info-label">Date</td>
                             <td class="colon">:</td>
-                            <td class="info-val-cell"><div contenteditable="plaintext-only" class="cell-text left-align">31-07-2026</div></td>
+                            <td class="info-val-cell"><div contenteditable="plaintext-only" id="qDate" class="cell-text left-align">31-07-2026</div></td>
                         </tr>
                     </table>
                 </td>
@@ -364,7 +370,7 @@
                     <img id="companyLogo" style="max-width: 130px; max-height: 55px; display: none; margin-bottom: 4px; float: right;">
                     <div style="clear: both;"></div>
                     <div class="company-name">HR UPVC ENTERPRISES</div>
-                    <div style="margin-top:2px;">No. 326/122/1, Hosahalli Road, Near Milk Dairy<br>
+                    <div style="margin-top:2px;">No. 326/122/1, Hosahalli Road, Near Muilk Dairy<br>
                     Kodagalahalli, Hosahalli<br>
                     Bangalore - 562157<br>
                     Contact :- 7075510108<br>
@@ -466,7 +472,7 @@
                             </td>
                             <td class="totals-value" id="final-gst">0.00</td>
                         </tr>
-                        <tr><td class="totals-label">Installation @ 20/sft</td><td class="totals-value" style="color:green;"><div contenteditable="plaintext-only" style="text-align: right; font-weight: bold; color: green; outline: none;">FREE</div></td></tr>
+                        <tr><td class="totals-label">Installation @ 20/sft</td><td class="totals-value" style="color:green;"><div id="installVal" contenteditable="plaintext-only" style="text-align: right; font-weight: bold; color: green; outline: none;">FREE</div></td></tr>
                         <tr><td class="totals-label">Transportation</td><td class="totals-value"><input type="number" id="val-transport" value="2000" style="font-weight: bold;" oninput="calculateAll()"></td></tr>
                         <tr><td class="totals-label" style="font-size:9pt; color:#1a4a75; background:#dce6ef;">Grand Total Rs.:</td><td class="totals-value" id="final-grand" style="font-size:9pt; color:#1a4a75; background:#dce6ef;">0.00</td></tr>
                     </table>
@@ -631,35 +637,171 @@
             document.getElementById('final-grand').innerText = formatter.format(grandTotal);
         }
 
-        function addRow() {
-            const tbody = document.getElementById('tableBody');
-            const newRow = document.createElement('tr');
-            newRow.innerHTML = `
+        const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+        const ROW0 = {code:'2T(SD)', type:'SLIDING DOOR (WITH OUT MESH)', colour:'BLACK PROFILE', width:0, height:0, qty:1, mesh:'NO', handle:'POP UP HANDLE', glass:'CLEAR GLASS', base:750};
+
+        function rowHTML(d) {
+            return `
                 <td class="sl-no"></td>
-                <td><div contenteditable="plaintext-only" class="cell-text">2T(SD)</div></td>
-                <td><div contenteditable="plaintext-only" class="cell-text left-align" style="font-weight: bold;">SLIDING DOOR (WITH OUT MESH)</div></td>
-                <td><div contenteditable="plaintext-only" class="cell-text">BLACK PROFILE</div></td>
-                <td><input type="number" class="val-width" value="0"></td>
-                <td><input type="number" class="val-height" value="0"></td>
+                <td><div contenteditable="plaintext-only" class="cell-text">${esc(d.code)}</div></td>
+                <td><div contenteditable="plaintext-only" class="cell-text left-align" style="font-weight: bold;">${esc(d.type)}</div></td>
+                <td><div contenteditable="plaintext-only" class="cell-text">${esc(d.colour)}</div></td>
+                <td><input type="number" class="val-width" value="${+d.width || 0}"></td>
+                <td><input type="number" class="val-height" value="${+d.height || 0}"></td>
                 <td><div class="res-area readonly-cell"></div></td>
-                <td><input type="number" class="val-qty" value="1"></td>
+                <td><input type="number" class="val-qty" value="${+d.qty || 1}"></td>
                 <td><div class="res-tot-area readonly-cell"></div></td>
-                <td><div contenteditable="plaintext-only" class="cell-text">NO</div></td>
-                <td><div contenteditable="plaintext-only" class="cell-text">POP UP HANDLE</div></td>
-                <td><div contenteditable="plaintext-only" class="cell-text">CLEAR GLASS</div></td>
-                <td><input type="number" class="val-base" value="750"></td>
+                <td><div contenteditable="plaintext-only" class="cell-text">${esc(d.mesh)}</div></td>
+                <td><div contenteditable="plaintext-only" class="cell-text">${esc(d.handle)}</div></td>
+                <td><div contenteditable="plaintext-only" class="cell-text">${esc(d.glass)}</div></td>
+                <td><input type="number" class="val-base" value="${+d.base || 0}"></td>
                 <td><div class="res-unit-price readonly-cell"></div></td>
                 <td><div class="res-tot-price readonly-cell"></div></td>
-                <td class="no-print action-col"><button class="btn-delete" onclick="deleteRow(this)">X</button></td>
-            `;
+                <td class="no-print action-col"><button class="btn-delete" onclick="deleteRow(this)">X</button></td>`;
+        }
+
+        // New row starts as a copy of the previous row (text cells and numbers); calculations re-run automatically.
+        function addRow() {
+            const tbody = document.getElementById('tableBody');
+            const last = tbody.lastElementChild;
+            let newRow;
+            if (last) {
+                newRow = last.cloneNode(true);
+                const src = last.querySelectorAll('input'), dst = newRow.querySelectorAll('input');
+                dst.forEach((el, i) => { el.value = src[i].value; });
+            } else {
+                newRow = document.createElement('tr');
+                newRow.innerHTML = rowHTML(ROW0);
+            }
             tbody.appendChild(newRow);
             calculateAll();
+            const w = newRow.querySelector('.val-width');
+            if (w) { w.focus(); w.select(); }
         }
 
         function deleteRow(button) {
             const row = button.closest('tr');
             row.remove();
             calculateAll();
+        }
+
+        /* ===== PDF IMPORT: reads an existing quotation PDF and fills the cells ===== */
+        try {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        } catch (e) {}
+
+        function setStatus(msg, bad) {
+            const st = document.getElementById('status');
+            st.textContent = msg; st.style.color = bad ? '#c9302c' : '#2e7d32';
+        }
+
+        /*PARSE_START*/
+        const num = v => parseFloat(String(v || '').replace(/,/g, '')) || 0;
+        function lineGroup(items) {
+            const L = [];
+            [...items].sort((a, b) => b.y - a.y || a.x - b.x).forEach(i => {
+                const l = L.find(l => Math.abs(l.y - i.y) < 2.5);
+                l ? l.it.push(i) : L.push({ y: i.y, it: [i] });
+            });
+            L.forEach(l => { l.it.sort((a, b) => a.x - b.x); l.t = l.it.map(i => i.s).join(' '); });
+            return L;
+        }
+        function parseQuote(P) {
+            const p1 = P[0], W = p1.W, R = {};
+            const lines = P.flatMap(p => lineGroup(p.items).map(l => l.t)), txt = lines.join('\n');
+            const left = p1.items.filter(i => i.x < W * .34);
+            const field = lab => {
+                const k = left.find(i => i.s.replace(/\s*:\s*$/, '').toLowerCase() === lab);
+                return k ? left.filter(i => Math.abs(i.y - k.y) < 2.5 && i.x > k.x + k.w + 1 && i.s !== ':').sort((a, b) => a.x - b.x).map(i => i.s).join(' ') : '';
+            };
+            R.no = field('quotation no'); R.name = field('name'); R.addr = field('address'); R.proj = field('project'); R.date = field('date');
+            R.final = /FINAL QUOTATION/i.test(txt);
+            const cen = lineGroup(p1.items.filter(i => i.x > W * .3 && i.x < W * .7)), ui = cen.findIndex(l => /uPVC/i.test(l.t));
+            R.profile = (ui >= 0 && cen[ui + 1] ? cen[ui + 1].t : '') || ((txt.match(/Note\s*:-\s*(.+?)\s+IS CONSIDERED/i) || [])[1] || '');
+
+            // Table columns use the same width percentages as the quotation shells
+            const CUM = [0, 3, 10, 26, 35, 40, 45, 51, 55, 61, 65, 73, 80, 86, 93, 100];
+            const sl = p => p.items.find(i => /^SL\.?\s?NO/i.test(i.s) && i.x < p.W * .1);
+            let L = 0, T = W;
+            const s1 = sl(p1), tp = s1 && p1.items.find(i => /^Total Price$/i.test(i.s) && Math.abs(i.y - s1.y) < 6);
+            if (s1 && tp) { T = ((tp.x + tp.w / 2) - (s1.x + s1.w / 2)) / .95; L = s1.x + s1.w / 2 - .015 * T; }
+            const col = x => { const r = (x - L) / T * 100; for (let c = 0; c < 15; c++) if (r < CUM[c + 1]) return c; return 14; };
+            R.rows = [];
+            P.forEach(p => {
+                const s = sl(p), hb = s ? s.y - 7 : 1e9;
+                const tot = p.items.find(i => /^TOTAL$/i.test(i.s) && i.x < p.W * .5), lo = tot ? tot.y + 6 : -1e9;
+                const body = p.items.filter(i => i.y < hb && i.y > lo && i.w < T * .3);
+                const rs = body.filter(i => col(i.x + i.w / 2) === 0 && /^\d+$/.test(i.s)).sort((a, b) => b.y - a.y)
+                    .map(a => ({ y: a.y, c: Array.from({ length: 15 }, () => []) }));
+                if (!rs.length) return;
+                body.forEach(i => {
+                    let b = 0; rs.forEach((r, k) => { if (Math.abs(r.y - i.y) < Math.abs(rs[b].y - i.y)) b = k; });
+                    rs[b].c[col(i.x + i.w / 2)].push(i);
+                });
+                rs.forEach(r => {
+                    const c = r.c.map(a => a.sort((u, v) => Math.abs(u.y - v.y) < 2 ? u.x - v.x : v.y - u.y).map(i => i.s).join(' '));
+                    R.rows.push({ code: c[1], type: c[2], colour: c[3], width: num(c[4]), height: num(c[5]), qty: num(c[7]) || 1, mesh: c[9], handle: c[10], glass: c[11], base: num(c[12]) });
+                });
+            });
+            const m = re => (txt.match(re) || [])[1] || '';
+            R.gst = m(/GST\s*(\d+(?:\.\d+)?)\s*%/i); R.trans = m(/Transportation\s+([\d,.]+)/i);
+            R.inst = m(/Installation[^\n]*?\/\s*sft\s+(\S+)/i); R.total = m(/Total Cost Rs\.?\s*:?\s*([\d,.]+)/i);
+            R.spec = [];
+            const a = lines.findIndex(l => /^Specifications$/i.test(l));
+            if (a >= 0) for (let k = a + 1; k < lines.length && !/^IF THERE IS ANY WALL/i.test(lines[k]); k++)
+                if (!/^[_*\s]*$|COMPUTER-GENERATED|SIGNATURE/i.test(lines[k])) R.spec.push(lines[k]);
+            return R;
+        }
+        /*PARSE_END*/
+
+        async function importPDF(ev) {
+            const f = ev.target.files[0]; ev.target.value = '';
+            if (!f) return;
+            let stage = 'opening the file';
+            try {
+                if (typeof pdfjsLib === 'undefined') { setStatus('The PDF reader did not load. Check your internet connection and reload this page.', true); return; }
+                setStatus('Reading PDF…');
+                const bytes = new Uint8Array(await f.arrayBuffer());
+                stage = 'reading the PDF';
+                const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+                const P = [];
+                for (let n = 1; n <= doc.numPages; n++) {
+                    const pg = await doc.getPage(n), tc = await pg.getTextContent();
+                    P.push({ W: pg.getViewport({ scale: 1 }).width,
+                        items: tc.items.filter(i => i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: i.transform[5], w: i.width })) });
+                }
+                stage = 'finding the quotation data';
+                const R = parseQuote(P);
+                if (!R.rows.length) { setStatus('No item rows found. This PDF does not look like a quotation made with this page (scanned or image-only PDFs cannot be read).', true); return; }
+                stage = 'filling the cells';
+                applyQuote(R, f.name);
+            } catch (e) {
+                console.error(e);
+                setStatus(`Could not read this PDF (problem while ${stage}): ${e && e.message ? e.message : e}`, true);
+            }
+        }
+
+        function applyQuote(R, fileName) {
+            const set = (id, v) => { if (v) document.getElementById(id).innerText = v; };
+            set('qNo', R.no); set('clientName', R.name); set('qAddress', R.addr); set('qProject', R.proj); set('qDate', R.date);
+            document.getElementById('quotationType').value = R.final ? 'Final' : 'General';
+            set('profileType', R.profile);
+            const tb = document.getElementById('tableBody'); tb.innerHTML = '';
+            R.rows.forEach(d => { const tr = document.createElement('tr'); tr.innerHTML = rowHTML(d); tb.appendChild(tr); });
+            if (R.gst !== '') {
+                const sel = document.getElementById('gstRateOption'), v = String(parseFloat(R.gst) / 100);
+                if ([...sel.options].some(o => o.value === v)) sel.value = v;
+            }
+            if (R.trans) document.getElementById('val-transport').value = num(R.trans);
+            set('installVal', R.inst);
+            if (R.spec.length) document.querySelector('.editable-specs').innerHTML =
+                '<ul style="list-style-type: square; padding-left: 15px; margin: 0;">' + R.spec.map(t => `<li>${esc(t)}</li>`).join('') + '</ul>';
+            updateQuotationType(); updateNote(); calculateAll();
+            const calc = num(document.getElementById('final-cost').innerText), pdfTot = num(R.total);
+            const pieces = R.rows.reduce((a, r) => a + r.qty, 0);
+            if (pdfTot && Math.abs(calc - pdfTot) > 1)
+                setStatus(`Imported ${R.rows.length} rows (${pieces} pcs) from ${fileName}. Calculated total ${document.getElementById('final-cost').innerText} differs from the PDF's ${R.total}. Please check the rows.`, true);
+            else setStatus(`Imported ${R.rows.length} rows (${pieces} pcs) from ${fileName}. Totals match the PDF.`);
         }
 
         window.onload = () => {
